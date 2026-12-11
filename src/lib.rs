@@ -1282,18 +1282,10 @@ impl CacheService<'_> {
         // Avoid requiring to move self into closure
         let is_enabled = self.enabled;
 
-        // FIXME: Be more graceful about missing downloads
-        for (_path, frag) in load_fragments.iter() {
-            if let Err(why) = frag {
-                panic!("{:?}", why)
-            }
-        }
-
+        // Failed downloads (e.g. canceled requests) are left out of the result,
+        // callers treat them as missing.
         let remote_fragments_bytes: HashMap<(String, u64, u64), (Vec<u8>, Option<String>)> = load_fragments.into_values()
-            .map(|x| match x {
-                Err(why) => panic!("{:?}", why),
-                Ok(res) => res,
-            })
+            .filter_map(Result::ok)
             .map(|x| ((x.path.clone(), x.byterange.start, x.byterange.end), (x.content, x.etag)))
             .collect();
 
@@ -1430,7 +1422,8 @@ impl<'a> CloudFiles<'a> {
         let request_bundles: Vec<(String, u64, u64)> = target.iter().map(|x| (x.path.clone(), x.start, x.end)).collect();
         let load_fragments = self.data_loader.get_sharded(self.path.clone(), Some(self.progress), &request_bundles ).await;
 
-        load_fragments.into_values().map(|x| x.unwrap()).map(|x| BundleDetails {
+        // Failed downloads are left out, callers report them as bundle errors.
+        load_fragments.into_values().filter_map(Result::ok).map(|x| BundleDetails {
             path: x.path,
             byte_range_start: x.byterange.start,
             byte_range_end: x.byterange.end,
